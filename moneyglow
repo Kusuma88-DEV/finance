@@ -1,0 +1,751 @@
+import 'package:flutter/material.dart';
+import 'dart:math';
+
+void main() => runApp(const MoneyGlowApp());
+
+class MoneyGlowApp extends StatefulWidget {
+  const MoneyGlowApp({super.key});
+  @override
+  State<MoneyGlowApp> createState() => _MoneyGlowAppState();
+}
+
+class _MoneyGlowAppState extends State<MoneyGlowApp> {
+  bool isDark = false;
+
+  void toggle() => setState(() => isDark = !isDark);
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'MoneyGlow',
+      debugShowCheckedModeBanner: false,
+      theme: isDark ? _dark() : _light(),
+      home: HomeScaffold(toggle: toggle, isDark: isDark),
+    );
+  }
+}
+
+ThemeData _light() => ThemeData(
+      brightness: Brightness.light,
+      primarySwatch: Colors.indigo,
+      scaffoldBackgroundColor: const Color(0xFFF8FAFC),
+      cardColor: Colors.white,
+      appBarTheme: const AppBarTheme(backgroundColor: Colors.indigo, foregroundColor: Colors.white),
+    );
+
+ThemeData _dark() => ThemeData(
+      brightness: Brightness.dark,
+      primarySwatch: Colors.indigo,
+      scaffoldBackgroundColor: const Color(0xFF0F172A),
+      cardColor: const Color(0xFF1E293B),
+      appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF1E293B), foregroundColor: Colors.white),
+    );
+
+// -------------------------------------------------
+//  MODELS
+// -------------------------------------------------
+enum TxType { expense, income }
+
+class Transaction {
+  final String id, title, category;
+  final double amount;
+  final DateTime date;
+  final TxType type;
+
+  Transaction({
+    required this.id,
+    required this.title,
+    required this.amount,
+    required this.date,
+    required this.type,
+    required this.category,
+  });
+
+  String get formatted => '${type == TxType.expense ? '-' : '+'}₹${amount.toStringAsFixed(0)}';
+}
+
+class Goal {
+  final String id, name;
+  final double target;
+  double saved;
+  final DateTime deadline;
+
+  Goal({required this.id, required this.name, required this.target, required this.saved, required this.deadline});
+
+  double get progress => (saved / target).clamp(0.0, 1.0);
+  bool get done => saved >= target;
+}
+
+final catIcons = {
+  'Food': Icons.restaurant,
+  'Transport': Icons.directions_bus,
+  'Salary': Icons.work,
+  'Fun': Icons.sports_esports,
+  'Bills': Icons.receipt,
+  'Savings': Icons.savings,
+  'Other': Icons.category,
+};
+
+final tips = [
+  "Save ₹100 daily → ₹36,500 in a year!",
+  "Track every coffee – small leaks sink ships.",
+  "Cancel unused subscriptions.",
+  "Round-up purchases and invest the change.",
+  "Try a no-spend day every week.",
+];
+
+// -------------------------------------------------
+//  MAIN SCAFFOLD
+// -------------------------------------------------
+class HomeScaffold extends StatefulWidget {
+  final VoidCallback toggle;
+  final bool isDark;
+  const HomeScaffold({super.key, required this.toggle, required this.isDark});
+
+  @override
+  State<HomeScaffold> createState() => _HomeScaffoldState();
+}
+
+class _HomeScaffoldState extends State<HomeScaffold> {
+  int idx = 0;
+  double balance = 0;
+
+  double budget = 40000;
+  final List<Transaction> txs = [
+    Transaction(id: '1', title: 'Salary', amount: 75000, date: DateTime.now().subtract(const Duration(days: 2)), type: TxType.income, category: 'Salary'),
+    Transaction(id: '2', title: 'Groceries', amount: 3200, date: DateTime.now().subtract(const Duration(days: 1)), type: TxType.expense, category: 'Food'),
+    Transaction(id: '3', title: 'Netflix', amount: 599, date: DateTime.now(), type: TxType.expense, category: 'Fun'),
+  ];
+
+  final List<Goal> goals = [
+    Goal(id: 'g1', name: 'Emergency Fund', target: 50000, saved: 18000, deadline: DateTime.now().add(const Duration(days: 120))),
+    Goal(id: 'g2', name: 'New Phone', target: 35000, saved: 8000, deadline: DateTime.now().add(const Duration(days: 200))),
+  ];
+
+  double get income => txs.where((t) => t.type == TxType.income).fold<double>(0, (a, b) => a + b.amount);
+  double get expense => txs.where((t) => t.type == TxType.expense).fold<double>(0, (a, b) => a + b.amount);
+
+  Map<String, double> get weekData {
+    final map = <String, double>{};
+    for (int i = 6; i >= 0; i--) {
+      final d = DateTime.now().subtract(Duration(days: i));
+      final key = '${d.day}/${d.month}';
+      map[key] = txs
+          .where((t) => t.type == TxType.expense && t.date.day == d.day && t.date.month == d.month)
+          .fold<double>(0, (a, b) => a + b.amount);
+    }
+    return map;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    balance = income - expense;
+  }
+
+  void addTx(Transaction t) {
+    setState(() {
+      txs.add(t);
+      txs.sort((a, b) => b.date.compareTo(a.date));
+      balance = income - expense;
+    });
+  }
+
+  void deleteTx(String id) {
+    setState(() {
+      txs.removeWhere((t) => t.id == id);
+      balance = income - expense;
+    });
+  }
+
+  void addGoal(Goal g) => setState(() => goals.add(g));
+
+  void contribute(String id, double amt) {
+    setState(() {
+      final g = goals.firstWhere((e) => e.id == id);
+      g.saved = (g.saved + amt).clamp(0, g.target);
+      addTx(Transaction(
+          id: DateTime.now().toString(),
+          title: 'Goal: ${g.name}',
+          amount: amt,
+          date: DateTime.now(),
+          type: TxType.expense,
+          category: 'Savings'));
+    });
+    if (goals.firstWhere((e) => e.id == id).done) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Goal Completed!'), backgroundColor: Colors.amber),
+      );
+    }
+  }
+
+  void showAddTx() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => Container(
+        color: Theme.of(context).cardColor,
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom + 20, left: 20, right: 20, top: 20),
+        child: TxForm(addTx: addTx),
+      ),
+    );
+  }
+
+  Widget page() {
+    switch (idx) {
+      case 0:
+        return Dashboard(
+          balance: balance,
+          income: income,
+          expense: expense,
+          budget: budget,
+          monthExp: expense,
+          weekData: weekData,
+          recent: txs.take(6).toList(),
+          deleteTx: deleteTx,
+          showAdd: showAddTx,
+          tip: tips[Random().nextInt(tips.length)],
+        );
+      case 1:
+        return CalendarScreen(txs: txs);
+      case 2:
+        return AnalysisScreen(txs: txs);
+      case 3:
+        return GoalsScreen(goals: goals, addGoal: addGoal, contribute: contribute);
+      case 4:
+        return SettingsScreen(budget: budget, setBudget: (v) => setState(() => budget = v));
+      default:
+        return const SizedBox();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('MoneyGlow', style: TextStyle(fontWeight: FontWeight.bold)),
+        actions: [
+          IconButton(
+            icon: Icon(widget.isDark ? Icons.light_mode : Icons.dark_mode),
+            onPressed: widget.toggle,
+          )
+        ],
+      ),
+      body: page(),
+      floatingActionButton: idx == 0
+          ? FloatingActionButton.extended(
+              onPressed: showAddTx,
+              label: const Text('Add'),
+              icon: const Icon(Icons.add),
+            )
+          : null,
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: idx,
+        onTap: (i) => setState(() => idx = i),
+        type: BottomNavigationBarType.fixed,
+        selectedItemColor: Colors.indigoAccent,
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+          BottomNavigationBarItem(icon: Icon(Icons.calendar_month), label: 'Calendar'),
+          BottomNavigationBarItem(icon: Icon(Icons.pie_chart), label: 'Analysis'),
+          BottomNavigationBarItem(icon: Icon(Icons.track_changes), label: 'Goals'),
+          BottomNavigationBarItem(icon: Icon(Icons.settings), label: 'Settings'),
+        ],
+      ),
+    );
+  }
+}
+
+// -------------------------------------------------
+//  DASHBOARD
+// -------------------------------------------------
+class Dashboard extends StatelessWidget {
+  final double balance, income, expense, budget, monthExp;
+  final Map<String, double> weekData;
+  final List<Transaction> recent;
+  final Function(String) deleteTx;
+  final VoidCallback showAdd;
+  final String tip;
+
+  const Dashboard({
+    super.key,
+    required this.balance,
+    required this.income,
+    required this.expense,
+    required this.budget,
+    required this.monthExp,
+    required this.weekData,
+    required this.recent,
+    required this.deleteTx,
+    required this.showAdd,
+    required this.tip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final max = weekData.values.isEmpty ? 1.0 : weekData.values.reduce((a, b) => a > b ? a : b);
+
+    return RefreshIndicator(
+      onRefresh: () async => Future.delayed(const Duration(milliseconds: 300)),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // Tip
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              color: Colors.amber.withOpacity(0.2),
+            ),
+            child: Row(children: [
+              const Icon(Icons.lightbulb, color: Colors.amber),
+              const SizedBox(width: 8),
+              Expanded(child: Text(tip, style: const TextStyle(fontStyle: FontStyle.italic))),
+            ]),
+          ),
+          const SizedBox(height: 16),
+
+          // Balance
+          Card(
+            elevation: 8,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: const BoxDecoration(
+                borderRadius: BorderRadius.all(Radius.circular(20)),
+                gradient: LinearGradient(colors: [Colors.indigo, Colors.indigoAccent]),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Balance', style: TextStyle(color: Colors.white70, fontSize: 16)),
+                Text('₹${balance.toStringAsFixed(0)}',
+                    style: const TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  _mini('Income', income, Colors.greenAccent),
+                  _mini('Expense', expense, Colors.redAccent),
+                ]),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Budget
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Budget', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                LinearProgressIndicator(
+                  value: monthExp / budget,
+                  minHeight: 10,
+                  backgroundColor: Colors.grey[300],
+                  valueColor: AlwaysStoppedAnimation(monthExp > budget * 0.9 ? Colors.red : Colors.indigo),
+                ),
+                const SizedBox(height: 8),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text('₹${monthExp.toStringAsFixed(0)}'),
+                  Text('₹${budget.toStringAsFixed(0)}'),
+                ]),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // 7-Day
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Last 7 Days', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 100,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: weekData.entries
+                        .map((e) => GestureDetector(
+                              onTap: () => ScaffoldMessenger.of(context)
+                                  .showSnackBar(SnackBar(content: Text('${e.key}: ₹${e.value.toStringAsFixed(0)}'))),
+                              child: SparkBar(label: e.key, value: e.value, max: max),
+                            ))
+                        .toList(),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          const Text('Recent', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          ...recent.map((t) => Dismissible(
+                key: ValueKey(t.id),
+                onDismissed: (_) => deleteTx(t.id),
+                background: Container(
+                    color: Colors.red,
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.only(right: 20),
+                    child: const Icon(Icons.delete, color: Colors.white)),
+                child: Card(
+                  margin: const EdgeInsets.symmetric(vertical: 4),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: t.type == TxType.expense ? Colors.red.withOpacity(0.2) : Colors.green.withOpacity(0.2),
+                      child: Icon(catIcons[t.category],
+                          color: t.type == TxType.expense ? Colors.redAccent : Colors.greenAccent),
+                    ),
+                    title: Text(t.title),
+                    subtitle: Text(t.category),
+                    trailing: Text(t.formatted,
+                        style: TextStyle(
+                            color: t.type == TxType.expense ? Colors.redAccent : Colors.greenAccent,
+                            fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              )),
+          const SizedBox(height: 120),
+        ],
+      ),
+    );
+  }
+
+  Widget _mini(String label, double amt, Color c) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Icon(label == 'Income' ? Icons.trending_up : Icons.trending_down, color: c, size: 16),
+        const SizedBox(width: 4),
+        Text(label, style: const TextStyle(color: Colors.white70))
+      ]),
+      Text('₹${amt.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+    ]);
+  }
+}
+
+class SparkBar extends StatelessWidget {
+  final String label;
+  final double value, max;
+  const SparkBar({super.key, required this.label, required this.value, required this.max});
+
+  @override
+  Widget build(BuildContext context) {
+    final double h = max == 0 ? 0 : value / max;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Text('₹${value.toStringAsFixed(0)}', style: const TextStyle(fontSize: 10)),
+      const SizedBox(height: 4),
+      Container(
+        width: 20,
+        height: 60,
+        color: Colors.grey[300],
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: FractionallySizedBox(
+            heightFactor: h,
+            child: Container(color: Colors.indigo),
+          ),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(label, style: const TextStyle(fontSize: 11)),
+    ]);
+  }
+}
+
+// -------------------------------------------------
+//  TRANSACTION FORM
+// -------------------------------------------------
+class TxForm extends StatefulWidget {
+  final Function(Transaction) addTx;
+  const TxForm({super.key, required this.addTx});
+  @override
+  State<TxForm> createState() => _TxFormState();
+}
+
+class _TxFormState extends State<TxForm> {
+  final t = TextEditingController(), a = TextEditingController();
+  TxType type = TxType.expense;
+  String cat = 'Food';
+
+  void submit() {
+    final amt = double.tryParse(a.text);
+    if (t.text.isEmpty || amt == null || amt <= 0) return;
+    widget.addTx(Transaction(
+        id: DateTime.now().toString(),
+        title: t.text,
+        amount: amt,
+        date: DateTime.now(),
+        type: type,
+        category: cat));
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      const Text('New Transaction', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 16),
+      TextField(controller: t, decoration: const InputDecoration(labelText: 'Title', border: OutlineInputBorder())),
+      const SizedBox(height: 12),
+      TextField(controller: a, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount', border: OutlineInputBorder())),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(
+            child: DropdownButtonFormField<TxType>(
+                value: type,
+                items: const [
+                  DropdownMenuItem(value: TxType.expense, child: Text('Expense')),
+                  DropdownMenuItem(value: TxType.income, child: Text('Income')),
+                ],
+                onChanged: (v) => setState(() => type = v!))),
+        const SizedBox(width: 8),
+        Expanded(
+            child: DropdownButtonFormField<String>(
+                value: cat,
+                items: catIcons.keys.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                onChanged: (v) => setState(() => cat = v!))),
+      ]),
+      const SizedBox(height: 20),
+      ElevatedButton.icon(onPressed: submit, icon: const Icon(Icons.send), label: const Text('Add'))
+    ]);
+  }
+}
+
+// -------------------------------------------------
+//  ANALYSIS SCREEN (Fixed double)
+// -------------------------------------------------
+class AnalysisScreen extends StatelessWidget {
+  final List<Transaction> txs;
+  const AnalysisScreen({super.key, required this.txs});
+
+  @override
+  Widget build(BuildContext context) {
+    final catMap = <String, double>{};
+    for (var t in txs.where((t) => t.type == TxType.expense)) {
+      catMap[t.category] = (catMap[t.category] ?? 0.0) + t.amount;
+    }
+    final total = catMap.values.fold<double>(0.0, (a, b) => a + b);
+    final sorted = catMap.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+
+    return ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: sorted.length,
+        itemBuilder: (_, i) {
+          final e = sorted[i];
+          final double perc = total > 0 ? e.value / total : 0.0;
+          return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Row(children: [
+                    Icon(catIcons[e.key] ?? Icons.category),
+                    const SizedBox(width: 8),
+                    Text(e.key, style: const TextStyle(fontWeight: FontWeight.w600))
+                  ]),
+                  Text('₹${e.value.toStringAsFixed(0)} (${(perc * 100).toStringAsFixed(1)}%)',
+                      style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 4),
+                LinearProgressIndicator(
+                    value: perc,
+                    minHeight: 8,
+                    backgroundColor: Colors.white10,
+                    valueColor: const AlwaysStoppedAnimation(Colors.indigoAccent)),
+              ]));
+        });
+  }
+}
+
+// (CalendarScreen, GoalsScreen, SettingsScreen — same as before, no changes needed)
+
+class CalendarScreen extends StatelessWidget {
+  final List<Transaction> txs;
+  const CalendarScreen({super.key, required this.txs});
+
+  @override
+  Widget build(BuildContext context) {
+    final grouped = <DateTime, List<Transaction>>{};
+    for (var t in txs) {
+      final d = DateTime(t.date.year, t.date.month, t.date.day);
+      grouped.putIfAbsent(d, () => []).add(t);
+    }
+    final dates = grouped.keys.toList()..sort((a, b) => b.compareTo(a));
+
+    return ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: dates.length,
+        itemBuilder: (_, i) {
+          final d = dates[i];
+          final dayTx = grouped[d]!;
+          final net = dayTx.where((t) => t.type == TxType.income).fold<double>(0.0, (s, t) => s + t.amount) -
+              dayTx.where((t) => t.type == TxType.expense).fold<double>(0.0, (s, t) => s + t.amount);
+          return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ExpansionTile(
+                  title: Text('${d.day}/${d.month}/${d.year}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  trailing: Text('₹${net.toStringAsFixed(0)}',
+                      style: TextStyle(color: net >= 0 ? Colors.green : Colors.red, fontWeight: FontWeight.bold)),
+                  children: dayTx
+                      .map((t) => ListTile(
+                          leading: Icon(catIcons[t.category]),
+                          title: Text(t.title),
+                          trailing: Text(t.formatted,
+                              style: TextStyle(
+                                  color: t.type == TxType.expense ? Colors.redAccent : Colors.greenAccent))))
+                      .toList()));
+        });
+  }
+}
+
+class GoalsScreen extends StatelessWidget {
+  final List<Goal> goals;
+  final Function(Goal) addGoal;
+  final Function(String, double) contribute;
+  const GoalsScreen({super.key, required this.goals, required this.addGoal, required this.contribute});
+
+  void _showAdd(BuildContext ctx) {
+    showModalBottomSheet(
+        context: ctx,
+        isScrollControlled: true,
+        builder: (_) => Container(
+            color: Theme.of(ctx).cardColor,
+            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + 20, left: 20, right: 20, top: 20),
+            child: GoalForm(addGoal: addGoal)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        const Text('Goals', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        IconButton(icon: const Icon(Icons.add), onPressed: () => _showAdd(context))
+      ]),
+      const Divider(),
+      ...goals.map((g) {
+        final days = g.deadline.difference(DateTime.now()).inDays;
+        return Card(
+            margin: const EdgeInsets.only(bottom: 12),
+            child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(g.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    Text('Saved: ₹${g.saved.toStringAsFixed(0)}', style: const TextStyle(color: Colors.green)),
+                    Text('Target: ₹${g.target.toStringAsFixed(0)}'),
+                  ]),
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                      value: g.progress,
+                      minHeight: 10,
+                      backgroundColor: Colors.white10,
+                      valueColor: AlwaysStoppedAnimation(g.done ? Colors.amber : Colors.indigo)),
+                  const SizedBox(height: 6),
+                  Text(days > 0 ? '$days days left' : 'Overdue!',
+                      style: TextStyle(color: days < 30 ? Colors.orange : null)),
+                  const SizedBox(height: 12),
+                  if (!g.done)
+                    SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                            icon: const Icon(Icons.add_box),
+                            label: const Text('Add ₹1,000'),
+                            onPressed: () => contribute(g.id, 1000)))
+                ])));
+      }).toList(),
+      const SizedBox(height: 100),
+    ]);
+  }
+}
+
+class GoalForm extends StatefulWidget {
+  final Function(Goal) addGoal;
+  const GoalForm({super.key, required this.addGoal});
+  @override
+  State<GoalForm> createState() => _GoalFormState();
+}
+
+class _GoalFormState extends State<GoalForm> {
+  final nameCtrl = TextEditingController(), targetCtrl = TextEditingController();
+  DateTime due = DateTime.now().add(const Duration(days: 90));
+
+  void _pick() async {
+    final d = await showDatePicker(
+        context: context, initialDate: due, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 1095)));
+    if (d != null) setState(() => due = d);
+  }
+
+  void _submit() {
+    final amt = double.tryParse(targetCtrl.text);
+    if (nameCtrl.text.isEmpty || amt == null || amt <= 0) return;
+    widget.addGoal(Goal(id: DateTime.now().toString(), name: nameCtrl.text, target: amt, saved: 0, deadline: due));
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      const Text('New Goal', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 16),
+      TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Name', border: OutlineInputBorder())),
+      const SizedBox(height: 12),
+      TextField(controller: targetCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Target ₹', border: OutlineInputBorder())),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(child: Text('Due: ${due.day}/${due.month}/${due.year}')),
+        TextButton.icon(onPressed: _pick, icon: const Icon(Icons.calendar_today), label: const Text('Pick'))
+      ]),
+      const SizedBox(height: 20),
+      ElevatedButton.icon(onPressed: _submit, icon: const Icon(Icons.flag), label: const Text('Create'))
+    ]);
+  }
+}
+
+class SettingsScreen extends StatefulWidget {
+  final double budget;
+  final Function(double) setBudget;
+  const SettingsScreen({super.key, required this.budget, required this.setBudget});
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late TextEditingController ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    ctrl = TextEditingController(text: widget.budget.toStringAsFixed(0));
+  }
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      const Text('Settings', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+      const Divider(),
+      Card(
+          child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Monthly Budget', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                TextField(controller: ctrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount ₹', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                    onPressed: () {
+                      final v = double.tryParse(ctrl.text);
+                      if (v != null && v > 0) widget.setBudget(v);
+                    },
+                    icon: const Icon(Icons.save),
+                    label: const Text('Save'))
+              ]))),
+      const SizedBox(height: 100),
+    ]);
+  }
+}
